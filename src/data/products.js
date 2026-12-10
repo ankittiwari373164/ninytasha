@@ -7,7 +7,7 @@ const art = (k) => `/illustrations/${k}.svg` // placeholder art until products a
 
 export const GROUPS = [
   { slug: 'temple', name: 'Temple & Pooja Items', icon: 'Flame', blurb: 'Modak diyas, akhand jyot, temple bells & pooja sets', image: img('kw-56-1.jpg') },
-  { slug: 'kitchen', name: 'Kitchenware', icon: 'Coffee', blurb: 'Mugs, cups, jars, bottles & jugs', image: art('jugs') },
+  { slug: 'kitchen', name: 'Kitchenware', icon: 'Coffee', blurb: 'Bottles, cups, jars, bowls & serveware', image: img('ntg-02-1.jpg') },
   { slug: 'barware', name: 'Barware — Cocktail & Wine Glasses', icon: 'Wine', blurb: 'Handcrafted cocktail glasses, goblets & tumblers', image: img('kw-69-1.jpg') },
   { slug: 'home-decor', name: 'Home Décor', icon: 'Flower2', blurb: 'Candle holders, vases & décor jars', image: art('vases') },
   { slug: 'wholesale-various', name: 'Wholesale Glass Products — Handicraft & Gift Items', icon: 'Gift', blurb: 'Various handicraft & gift items in bulk', image: art('gift-sets') },
@@ -20,6 +20,8 @@ export const CATEGORIES = [
   { slug: 'temple-bells', group: 'temple', name: 'Temple Bells', image: img('kw-64-1.jpg'), blurb: 'Glass bell with Om' },
   { slug: 'pooja-gift-sets', group: 'temple', name: 'Pooja Gift Sets', image: img('kw-59-1.jpg'), blurb: '3-piece jyot, diya & bell sets' },
   // Kitchenware
+  { slug: 'bottles-drinkware', group: 'kitchen', name: 'Bottles & Drinkware', image: img('ntg-12-1.jpg'), blurb: 'Bottles, sippers, glasses, cups & mugs' },
+  { slug: 'jars-serveware', group: 'kitchen', name: 'Jars, Bowls & Serveware', image: img('ntg-14-1.jpg'), blurb: 'Storage jars, serving bowls & katoris' },
   { slug: 'mugs-cups', group: 'kitchen', name: 'Mugs & Cups', image: art('mugs-cups'), blurb: 'Tea, coffee & double-wall' },
   { slug: 'jars', group: 'kitchen', name: 'Storage Jars', image: art('jars'), blurb: 'Kitchen & pantry jars' },
   { slug: 'water-bottles', group: 'kitchen', name: 'Water Bottles', image: art('water-bottles'), blurb: 'Borosilicate bottles' },
