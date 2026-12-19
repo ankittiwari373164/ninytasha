@@ -1,25 +1,23 @@
-// Supabase Edge Function: creates Razorpay orders and verifies payments.
-// Deploy:  supabase functions deploy razorpay --no-verify-jwt
-// Secrets: supabase secrets set RAZORPAY_KEY_ID=rzp_... RAZORPAY_KEY_SECRET=...
+// Supabase Edge Function: creates Razorpay orders and verifies checkout payments.
+// Deploy:  npx supabase functions deploy razorpay --no-verify-jwt
+// Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET  (+ Shiprocket secrets to auto-create shipments)
 import { createClient } from 'npm:@supabase/supabase-js@2'
-
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
-const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } })
+import { hmacHex, safeEqual } from '../_shared/logic.ts'
+import { markPaid } from '../_shared/fulfil.ts'
+import { cors, json } from '../_shared/http.ts'
 
 const KEY = Deno.env.get('RAZORPAY_KEY_ID')!
 const SECRET = Deno.env.get('RAZORPAY_KEY_SECRET')!
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
-const unitPrice = (p: any, qty: number, mode = 'retail') => {
+// Mirrors src/data/products.js: a size variant's price wins for retail
+const unitPrice = (p: any, qty: number, mode = 'retail', variant?: string | null) => {
+  const vs = Array.isArray(p.variants) ? p.variants : []
+  const v = vs.length ? vs.find((x: any) => x.label === variant) || vs[0] : null
+  if (v && (mode !== 'wholesale' || !p.tiers?.length)) return Number(v.price)
   if (mode !== 'wholesale' || !p.tiers?.length) return Number(p.price)
   const t = [...p.tiers].sort((a, b) => b.min - a.min).find((t) => qty >= t.min)
   return Number(t?.price ?? p.tiers[0].price)
-}
-
-async function hmac(msg: string) {
-  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg))
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 Deno.serve(async (req) => {
@@ -30,16 +28,20 @@ Deno.serve(async (req) => {
     if (!order) return json({ error: 'Order not found' }, 404)
 
     if (body.action === 'create') {
+      if (order.payment_status === 'paid') return json({ error: 'Order already paid' }, 400)
       // Recompute the total server-side so a tampered browser can't change the price
       const ids = order.items.map((i: any) => i.id)
       const { data: products } = await db.from('products').select('*').in('id', ids)
       let subtotal = 0
+      const items = []
       for (const i of order.items) {
         const p = products!.find((x: any) => x.id === i.id)
-        if (!p) return json({ error: `Unknown product ${i.id}` }, 400)
+        if (!p || p.active === false) return json({ error: `Product ${i.sku || i.id} is no longer available` }, 400)
         const mode = i.mode === 'wholesale' ? 'wholesale' : 'retail'
-        const qty = Math.max(i.qty, mode === 'wholesale' ? p.tiers?.[0]?.min || 1 : 1)
-        subtotal += unitPrice(p, qty, mode) * qty
+        const qty = Math.max(1, Math.floor(Number(i.qty)) || 1, mode === 'wholesale' ? p.tiers?.[0]?.min || 1 : 1)
+        const price = unitPrice(p, qty, mode, i.variant)
+        subtotal += price * qty
+        items.push({ ...i, qty, price })
       }
       let discount = 0
       if (order.coupon) {
@@ -47,32 +49,30 @@ Deno.serve(async (req) => {
         if (c && subtotal >= Number(c.min_order)) discount = c.type === 'percent' ? Math.round(subtotal * c.value / 100) : Number(c.value)
       }
       const shipping = subtotal >= 999 ? 0 : 79
-      const total = Math.max(0, subtotal - discount + shipping)
+      const total = Math.max(1, subtotal - discount + shipping)
 
       const r = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + btoa(`${KEY}:${SECRET}`) },
-        body: JSON.stringify({ amount: Math.round(total * 100), currency: 'INR', receipt: order.order_no }),
+        body: JSON.stringify({ amount: Math.round(total * 100), currency: 'INR', receipt: order.order_no, notes: { order_id: order.id, order_no: order.order_no } }),
       })
       const rz = await r.json()
       if (!r.ok) return json({ error: rz.error?.description || 'Razorpay error' }, 400)
-      await db.from('orders').update({ razorpay_order_id: rz.id, subtotal, discount, shipping, total }).eq('id', order.id)
+      await db.from('orders').update({ razorpay_order_id: rz.id, items, subtotal, discount, shipping, total }).eq('id', order.id)
       return json({ id: rz.id, amount: rz.amount })
     }
 
     if (body.action === 'verify') {
-      const expected = await hmac(`${order.razorpay_order_id}|${body.razorpay_payment_id}`)
-      if (expected !== body.razorpay_signature) {
-        await db.from('orders').update({ payment_status: 'failed' }).eq('id', order.id)
-        return json({ error: 'Signature mismatch' }, 400)
+      const expected = await hmacHex(SECRET, `${order.razorpay_order_id}|${body.razorpay_payment_id}`)
+      if (!order.razorpay_order_id || !safeEqual(expected, body.razorpay_signature)) {
+        if (order.payment_status !== 'paid') await db.from('orders').update({ payment_status: 'failed' }).eq('id', order.id)
+        return json({ error: 'Payment could not be verified' }, 400)
       }
-      await db.from('orders').update({ payment_status: 'paid', status: 'confirmed', payment_ref: body.razorpay_payment_id }).eq('id', order.id)
-      // Decrement stock
-      for (const i of order.items) await db.rpc('decrement_stock', { p_id: i.id, p_qty: i.qty })
-      return json({ ok: true })
+      await markPaid(db, order.id, body.razorpay_payment_id) // no-op if the webhook already did it
+      return json({ ok: true, order_no: order.order_no })
     }
     return json({ error: 'Unknown action' }, 400)
   } catch (e) {
-    return json({ error: String(e) }, 500)
+    return json({ error: String((e as Error).message || e) }, 500)
   }
 })

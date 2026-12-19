@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
 import * as api from '../lib/api'
-import { unitPrice, minQty } from '../data/products'
+import { unitPrice, minQty, variantOf } from '../data/products'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
@@ -30,15 +30,16 @@ export function StoreProvider({ children }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2600)
   }, [])
 
-  const addToCart = (p, qty = 1, color, mode = 'retail') => {
+  const addToCart = (p, qty = 1, color, mode = 'retail', variant) => {
     qty = Math.max(qty, minQty(p, mode))
+    const v = variantOf(p, variant)?.label || null
     setCart((c) => {
-      const key = p.id + '|' + (color || '') + '|' + mode
+      const key = p.id + '|' + (color || '') + '|' + mode + (v ? '|' + v : '')
       const ex = c.find((i) => i.key === key)
       if (ex) return c.map((i) => (i.key === key ? { ...i, qty: i.qty + qty } : i))
-      return [...c, { key, id: p.id, qty, color, mode }]
+      return [...c, { key, id: p.id, qty, color, mode, variant: v }]
     })
-    toast(`Added ${p.name}${mode === 'wholesale' ? ' (wholesale)' : ''} to bag`)
+    toast(`Added ${p.name}${v ? ' — ' + v : ''}${mode === 'wholesale' ? ' (wholesale)' : ''} to bag`)
   }
   const setQty = (key, qty) => setCart((c) => c.map((i) => {
     if (i.key !== key) return i
@@ -56,8 +57,9 @@ export function StoreProvider({ children }) {
     const p = products.find((x) => x.id === i.id)
     if (!p) return null
     const mode = i.mode || 'retail'
-    const price = unitPrice(p, i.qty, mode)
-    return { ...i, mode, product: p, price, total: price * i.qty }
+    const v = variantOf(p, i.variant)
+    const price = unitPrice(p, i.qty, mode, v?.label)
+    return { ...i, mode, variant: v?.label || null, product: p, price, total: price * i.qty }
   }).filter(Boolean), [cart, products])
   const subtotal = lines.reduce((s, l) => s + l.total, 0)
   const count = cart.reduce((s, i) => s + i.qty, 0)

@@ -77,19 +77,49 @@ create table if not exists public.orders (
   created_at timestamptz default now()
 );
 
--- Public order tracking without exposing the table
-create or replace function public.track_order(p_order_no text, p_phone text)
-returns table (order_no text, status text, total numeric, tracking text, created_at timestamptz)
-language sql security definer set search_path = public as $$
-  select order_no, status, total, tracking, created_at from public.orders
-  where order_no = p_order_no and regexp_replace(phone, '\D', '', 'g') like '%' || right(regexp_replace(p_phone, '\D', '', 'g'), 10);
-$$;
+-- (order tracking function is defined further below, after the shipping columns)
 
 create or replace function public.decrement_stock(p_id text, p_qty int) returns void
 language sql security definer set search_path = public as $$
   update public.products set stock = greatest(0, stock - p_qty) where id = p_id;
 $$;
 revoke execute on function public.decrement_stock(text, int) from public, anon, authenticated;
+
+-- ---------- v7: Razorpay webhook + Shiprocket shipping ----------
+alter table public.products add column if not exists weight numeric;            -- kg per unit as sold (optional; default 0.35 kg per piece)
+alter table public.products add column if not exists variants jsonb;  -- size variants: [{label, price, packing, sku}]
+alter table public.orders add column if not exists sr_order_id text;
+alter table public.orders add column if not exists sr_shipment_id text;
+alter table public.orders add column if not exists awb text;
+alter table public.orders add column if not exists courier text;
+alter table public.orders add column if not exists label_url text;
+alter table public.orders add column if not exists tracking_url text;
+alter table public.orders add column if not exists shipping_status text;
+alter table public.orders add column if not exists etd text;
+alter table public.orders add column if not exists tracking_events jsonb;
+create index if not exists orders_awb_idx on public.orders (awb);
+create index if not exists orders_rzp_idx on public.orders (razorpay_order_id);
+
+-- Private store for API tokens (no policies → only the server/service role can read it)
+create table if not exists public.integration_tokens (
+  name text primary key,
+  token text not null,
+  expires_at timestamptz not null
+);
+alter table public.integration_tokens enable row level security;
+
+-- Order tracking for customers (order number + phone), now with courier details
+drop function if exists public.track_order(text, text);
+create function public.track_order(p_order_no text, p_phone text)
+returns table (order_no text, status text, total numeric, tracking text, created_at timestamptz,
+               awb text, courier text, etd text, tracking_url text, shipping_status text, tracking_events jsonb)
+language sql security definer set search_path = public as $$
+  select order_no, status, total, tracking, created_at, awb, courier, etd, tracking_url, shipping_status, tracking_events
+  from public.orders
+  where order_no = p_order_no
+    and length(regexp_replace(p_phone, '\D', '', 'g')) >= 10
+    and right(regexp_replace(phone, '\D', '', 'g'), 10) = right(regexp_replace(p_phone, '\D', '', 'g'), 10);
+$$;
 
 -- ---------- enquiries, coupons, reviews, subscribers ----------
 create table if not exists public.enquiries (

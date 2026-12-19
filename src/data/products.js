@@ -75,7 +75,15 @@ export const PRODUCTS = [
 
 export const minQty = (p, mode = 'retail') => (mode === 'wholesale' && p.tiers?.length ? p.tiers[0].min : 1)
 
-export const unitPrice = (p, qty, mode = 'retail') => {
+// Size variants: p.variants = [{ label: '500 ml', price: 228, mrp?, packing?, sku? }]
+export const hasVariants = (p) => Array.isArray(p?.variants) && p.variants.length > 0
+export const variantOf = (p, label) => (hasVariants(p) ? p.variants.find((v) => v.label === label) || p.variants[0] : null)
+export const priceFrom = (p) => (hasVariants(p) ? Math.min(...p.variants.map((v) => Number(v.price))) : Number(p.price))
+export const variantSku = (p, v) => (v ? v.sku || `${p.sku}-${String(v.label).toUpperCase().replace(/[^A-Z0-9]+/g, '')}` : p.sku)
+
+export const unitPrice = (p, qty, mode = 'retail', variant) => {
+  const v = variantOf(p, variant)
+  if (v && (mode !== 'wholesale' || !p.tiers?.length)) return Number(v.price)
   if (mode !== 'wholesale' || !p.tiers?.length) return Number(p.price)
   const t = [...p.tiers].sort((a, b) => b.min - a.min).find((t) => qty >= t.min)
   return Number(t?.price ?? p.tiers[0].price)

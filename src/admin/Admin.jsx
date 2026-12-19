@@ -190,7 +190,7 @@ function Orders() {
   )
 }
 
-const EMPTY = { id: '', sku: '', name: '', category: 'modak-diyas', price: 0, mrp: 0, pack: 1, stock: 100, min_qty: 1, size: '', wholesale_unit: 'piece', color_note: '', packing: '', images: [], colors: [], description: '', active: true, featured: false, tiers: null, rating: 0, reviews: 0 }
+const EMPTY = { id: '', sku: '', name: '', category: 'modak-diyas', price: 0, mrp: 0, pack: 1, stock: 100, min_qty: 1, size: '', wholesale_unit: 'piece', color_note: '', packing: '', images: [], colors: [], description: '', active: true, featured: false, tiers: null, variants: null, rating: 0, reviews: 0 }
 function Products() {
   const { refreshProducts, toast } = useStore()
   const [list, setList] = useState([]); const [ed, setEd] = useState(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false)
@@ -213,7 +213,7 @@ function Products() {
       <div className="a-filters"><div className="search"><Search size={16} /><input placeholder="Search products…" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
       <div className="table-wrap"><table className="atable">
         <thead><tr><th></th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr></thead>
-        <tbody>{shown.map((p) => <tr key={p.id}><td><img className="timg" src={p.images?.[0]} alt="" /></td><td><b>{p.name}</b><br /><small className="muted">{p.sku}</small></td><td>{CATEGORIES.find((c) => c.slug === p.category)?.name}</td><td>{inr(p.price)}{p.tiers && <small className="muted"> tiered</small>}</td><td className={p.stock < 20 ? 'err' : ''}>{p.stock}</td><td><span className={'pill ' + (p.active ? 'delivered' : 'cancelled')}>{p.active ? 'active' : 'hidden'}</span></td><td className="nowrap"><button className="icon-btn" onClick={() => setEd({ ...EMPTY, ...p })}><Pencil size={16} /></button><button className="icon-btn" onClick={() => del(p)}><Trash2 size={16} /></button></td></tr>)}</tbody>
+        <tbody>{shown.map((p) => <tr key={p.id}><td><img className="timg" src={p.images?.[0]} alt="" /></td><td><b>{p.name}</b><br /><small className="muted">{p.sku}</small></td><td>{CATEGORIES.find((c) => c.slug === p.category)?.name}</td><td>{p.variants?.length ? <><small className="muted">from </small>{inr(Math.min(...p.variants.map((v) => +v.price)))}<small className="muted"> · {p.variants.length} sizes</small></> : inr(p.price)}{p.tiers && <small className="muted"> tiered</small>}</td><td className={p.stock < 20 ? 'err' : ''}>{p.stock}</td><td><span className={'pill ' + (p.active ? 'delivered' : 'cancelled')}>{p.active ? 'active' : 'hidden'}</span></td><td className="nowrap"><button className="icon-btn" onClick={() => setEd({ ...EMPTY, ...p })}><Pencil size={16} /></button><button className="icon-btn" onClick={() => del(p)}><Trash2 size={16} /></button></td></tr>)}</tbody>
       </table></div>
       {ed && <Modal title={ed.id ? 'Edit product' : 'New product'} onClose={() => setEd(null)} wide>
         <form className="fgrid" onSubmit={save}>
@@ -230,6 +230,8 @@ function Products() {
           <label className="lbl">Weight per unit (kg, for shipping)<input type="number" step="0.05" min="0" value={ed.weight ?? ''} onChange={(e) => setEd({ ...ed, weight: e.target.value === '' ? null : Number(e.target.value) })} placeholder="e.g. 0.4" /></label>
           <label className="lbl">Packing<input value={ed.packing || ''} onChange={set('packing')} placeholder="e.g. 100 pcs master box" /></label>
           <label className="lbl">Colours (comma separated)<input value={(ed.colors || []).join(', ')} onChange={(e) => setEd({ ...ed, colors: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} /></label>
+          <label className="lbl span2">Sizes / variants — one per line: size : price : packing (packing optional), e.g. 500 ml : 228 : 6 pcs per box — leave empty if the product has one size
+            <textarea rows={4} defaultValue={(ed.variants || []).map((v) => [v.label, v.price, v.packing].filter((x) => x != null && x !== '').join(' : ')).join('\n')} onChange={(e) => { const vs = e.target.value.split('\n').map((l) => l.split(':').map((s) => s.trim())).filter(([l, pr]) => l && +pr > 0).map(([label, pr, packing]) => ({ label, price: +pr, ...(packing ? { packing } : {}) })); setEd((d) => ({ ...d, variants: vs.length ? vs : null, ...(vs.length ? { price: Math.min(...vs.map((v) => v.price)) } : {}) })) }} /></label>
           <label className="lbl span2">Wholesale tiers — min qty : rate : master carton (carton optional), e.g. 100:105:12, 500:95:12, 1000:85:4 — leave empty for retail only
             <input defaultValue={(ed.tiers || []).map((t) => [t.min, t.price, t.carton].filter((x) => x != null && x !== '').join(':')).join(', ')} onChange={(e) => { const t = e.target.value.split(',').map((s) => s.split(':').map((n) => +n.trim())).filter(([a, b]) => a && b).map(([min, price, carton]) => ({ min, price, carton: carton || null })).sort((a, b) => a.min - b.min); setEd((d) => ({ ...d, tiers: t.length ? t : null })) }} /></label>
           <label className="lbl span2">Description<textarea rows={4} value={ed.description} onChange={set('description')} /></label>

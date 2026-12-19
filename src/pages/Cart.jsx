@@ -34,7 +34,7 @@ export default function Cart() {
                 <Link to={`/product/${l.id}`}><img src={l.product.images[0]} alt="" /></Link>
                 <div className="line-info">
                   <Link to={`/product/${l.id}`} className="card-title">{l.product.name}</Link>
-                  <span className="muted small">{l.product.sku}{l.color ? ` · ${l.color}` : ''}</span>
+                  <span className="muted small">{l.product.sku}{l.variant ? ` · ${l.variant}` : ''}{l.color ? ` · ${l.color}` : ''}</span>
                   <span className="muted small">{inr(l.price)} / {unitLabel(l.product, l.mode)}{l.mode === 'wholesale' && <span className="pill ws">Wholesale</span>}</span>
                   <div className="qty sm"><button onClick={() => setQty(l.key, l.qty - (l.mode === 'wholesale' ? 10 : 1))}><Minus size={14} /></button><span>{l.qty}</span><button onClick={() => setQty(l.key, l.qty + (l.mode === 'wholesale' ? 10 : 1))}><Plus size={14} /></button></div>
                 </div>

@@ -7,6 +7,7 @@ import { BRAND, inr } from '../lib/config'
 import * as api from '../lib/api'
 import { useSeo, breadcrumbs, productLd } from '../lib/seo'
 import { BankDetails } from './Info'
+import { variantOf, variantSku } from '../data/products'
 
 const loadRzp = () => new Promise((res) => {
   if (window.Razorpay) return res(true)
@@ -52,7 +53,7 @@ export default function Checkout() {
     setCoupon(c); toast(`${c.code} applied`)
   }
 
-  const items = lines.map((l) => ({ id: l.id, sku: l.product.sku, name: l.product.name, qty: l.qty, price: l.price, mode: l.mode, color: l.color || null, image: l.product.images[0] }))
+  const items = lines.map((l) => ({ id: l.id, sku: variantSku(l.product, l.variant && variantOf(l.product, l.variant)), name: l.product.name + (l.variant ? ` — ${l.variant}` : ''), variant: l.variant || null, qty: l.qty, price: l.price, mode: l.mode, color: l.color || null, image: l.product.images[0] }))
   const base = () => ({ ...f, items, subtotal, discount, shipping: shipping + codFee, total, coupon: coupon?.code || null, user_id: user?.id || null })
 
   const place = async (e) => {
@@ -152,7 +153,7 @@ export default function Checkout() {
         </div>
         <aside className="summary">
           <h3>Your order</h3>
-          {lines.map((l) => <div key={l.key} className="mini"><img src={l.product.images[0]} alt="" /><div><b>{l.product.name}</b><span>{l.qty} × {inr(l.price)}{l.mode === 'wholesale' ? ' · wholesale' : ''}</span></div><b>{inr(l.total)}</b></div>)}
+          {lines.map((l) => <div key={l.key} className="mini"><img src={l.product.images[0]} alt="" /><div><b>{l.product.name}{l.variant ? ` — ${l.variant}` : ''}</b><span>{l.qty} × {inr(l.price)}{l.mode === 'wholesale' ? ' · wholesale' : ''}</span></div><b>{inr(l.total)}</b></div>)}
           <div className="coupon"><Tag size={16} /><input placeholder="Coupon code" value={code} onChange={(e) => setCode(e.target.value)} /><button type="button" className="btn outline sm" onClick={apply}>Apply</button></div>
           <div className="row"><span>Subtotal</span><b>{inr(subtotal)}</b></div>
           {discount > 0 && <div className="row green"><span>Discount ({coupon.code})</span><b>−{inr(discount)}</b></div>}

@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Heart, Minus, Plus, Star, Truck, RotateCcw, ShieldCheck, ChevronDown, Share2, Gem, Flame, Sparkles, Hand, Phone, MessageCircle } from 'lucide-react'
 import { useStore } from '../context/Store'
 import WholesaleButton from '../components/WholesaleEnquiry'
-import { unitPrice, minQty, unitLabel, COLOR_HEX, isIllustration } from '../data/products'
+import { unitPrice, minQty, unitLabel, COLOR_HEX, isIllustration, hasVariants, variantOf, variantSku, priceFrom } from '../data/products'
 import { inr, BRAND } from '../lib/config'
 import * as api from '../lib/api'
 import { useSeo, breadcrumbs, productLd } from '../lib/seo'
@@ -30,28 +30,31 @@ export default function Product() {
   const [mode, setMode] = useState('retail')
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState()
+  const [size, setSize] = useState()
   const [img, setImg] = useState(0)
   const [reviews, setReviews] = useState([])
   const [rv, setRv] = useState({ rating: 5, text: '', name: '' })
 
-  useEffect(() => { if (p) { setMode('retail'); setQty(1); setColor(p.colors?.[0]); setImg(0); api.listReviews(p.id).then(setReviews) } }, [p?.id])
+  useEffect(() => { if (p) { setMode('retail'); setQty(1); setColor(p.colors?.[0]); setSize(p.variants?.[0]?.label); setImg(0); api.listReviews(p.id).then(setReviews) } }, [p?.id])
   useSeo(p ? {
     title: `${p.name}${p.size ? ' ' + p.size : ''} (${p.sku})`,
-    description: `${p.description.slice(0, 150)} Buy at ₹${p.price}${p.tiers ? ' — wholesale rates available' : ''}.`,
+    description: `${p.description.slice(0, 150)} Buy from ₹${priceFrom(p)}${p.tiers ? ' — wholesale rates available' : ''}.`,
     path: `/product/${p.id}`, image: p.images?.[0], type: 'product',
     jsonLd: [productLd(p), breadcrumbs([['Home', '/'], ['Shop', '/shop'], [p.name, `/product/${p.id}`]])],
   } : { noindex: true })
   if (!p) return <div className="container page empty"><h3>Loading product…</h3></div>
 
   const hasWs = p.tiers?.length > 0
-  const price = unitPrice(p, qty, mode)
+  const v = variantOf(p, size)
+  const price = unitPrice(p, qty, mode, v?.label)
+  const mrp = Number(v ? v.mrp : p.mrp) || 0
   const unit = unitLabel(p, mode)
   const step = mode === 'wholesale' ? 10 : 1
   const min = minQty(p, mode)
   const wsFrom = hasWs ? Math.min(...p.tiers.map((t) => t.price)) : 0
   const related = products.filter((x) => x.id !== p.id).slice(0, 4)
   const switchMode = (m) => { setMode(m); setQty(minQty(p, m)) }
-  const add = () => addToCart(p, qty, color, mode)
+  const add = () => addToCart(p, qty, color, mode, v?.label)
 
   const submitReview = async (e) => {
     e.preventDefault()
@@ -75,7 +78,7 @@ export default function Product() {
         </div>
 
         <div className="pdp-info">
-          <span className="sku">{BRAND.productBrand} · {p.sku}</span>
+          <span className="sku">{BRAND.productBrand} · {variantSku(p, v)}</span>
           <h1>{p.name}</h1>
           {p.reviews + reviews.length > 0 && <div className="rating big"><Star size={16} fill="currentColor" /> {p.rating || 5} <span>· {p.reviews + reviews.length} reviews</span></div>}
           <p className="lead">{p.description}</p>
@@ -91,7 +94,7 @@ export default function Product() {
 
           <AnimatePresence mode="wait">
             <motion.div key={mode} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
-              <div className="pdp-price"><b>{inr(price)}</b><span className="muted">/ {unit}</span></div>
+              <div className="pdp-price"><b>{inr(price)}</b>{mode === 'retail' && mrp > price && <s className="muted">{inr(mrp)}</s>}<span className="muted">/ {unit}{v ? ` · ${v.label}` : ''}</span></div>
               <p className="muted small">{mode === 'wholesale' ? 'Excl. GST & shipping · minimum ' + min + ' ' + unit + 's' : 'Inclusive of all taxes'}</p>
 
               {mode === 'wholesale' ? (
@@ -114,10 +117,19 @@ export default function Product() {
             </motion.div>
           </AnimatePresence>
 
+          {hasVariants(p) && (
+            <><h4 className="opt-h">Size: <span>{v.label}</span></h4>
+              <div className="sizes" role="radiogroup">{p.variants.map((x) => (
+                <button key={x.label} role="radio" aria-checked={x.label === v.label} className={x.label === v.label ? 'on' : ''} onClick={() => setSize(x.label)}>
+                  <b>{x.label}</b><span>{inr(x.price)}</span>
+                </button>))}
+              </div></>
+          )}
+
           <div className="specs">
-            {p.packing && <div><span>Packing</span><b>{p.packing}</b></div>}
+            {(v?.packing || p.packing) && <div><span>Packing</span><b>{v?.packing || p.packing}</b></div>}
             {!p.colors?.length && p.color_note && <div><span>Colour</span><b>{p.color_note}</b></div>}
-            {p.size && <div><span>Size</span><b>{p.size}</b></div>}
+            {!v && p.size && <div><span>Size</span><b>{p.size}</b></div>}
             {p.pack > 1 && <div><span>Pieces</span><b>{p.pack} in pack</b></div>}
           </div>
 
@@ -171,7 +183,7 @@ export default function Product() {
       {related.length > 0 && <section className="section"><h2>More from the collection</h2><div className="grid">{related.map((x, i) => <ProductCard key={x.id} p={x} i={i} />)}</div></section>}
 
       <div className="sticky-buy show-m">
-        <div><b>{inr(price * Math.max(qty, min))}</b><span>{qty} × {inr(price)} · {mode}</span></div>
+        <div><b>{inr(price * Math.max(qty, min))}</b><span>{qty} × {inr(price)}{v ? ` · ${v.label}` : ` · ${mode}`}</span></div>
         <button className="btn dark" onClick={add}>Add to bag</button>
       </div>
     </div>
